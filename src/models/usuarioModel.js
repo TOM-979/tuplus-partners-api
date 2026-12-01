@@ -10,7 +10,8 @@ export async function buscarPorCorreo(correo) {
 export async function buscarPorId(id) {
   const [filas] = await pool.query(
     `SELECT u.${CAMPOS.split(', ').join(', u.')}, p.id AS partner_id, p.codigo AS partner_codigo,
-            p.nombre AS partner_nombre, p.territorio_id, t.nombre AS territorio_nombre, p.es_lider_regional, n.codigo AS partner_nivel
+            p.nombre AS partner_nombre, p.territorio_id, t.nombre AS territorio_nombre, p.es_lider_regional, n.codigo AS partner_nivel,
+            EXISTS(SELECT 1 FROM claves_temporales ct WHERE ct.usuario_id = u.id) AS debe_cambiar
      FROM usuarios u
      LEFT JOIN partners p ON p.usuario_id = u.id
      LEFT JOIN niveles n ON n.id = p.nivel_id
@@ -24,6 +25,7 @@ export async function buscarPorId(id) {
     id: fila.id, correo: fila.correo, contrasena_hash: fila.contrasena_hash, rol: fila.rol,
     estado: fila.estado, intentos_fallidos: fila.intentos_fallidos, bloqueado_hasta: fila.bloqueado_hasta,
     ultimo_acceso: fila.ultimo_acceso,
+    debeCambiarContrasena: !!fila.debe_cambiar,
     partner: fila.partner_id
       ? { id: fila.partner_id, codigo: fila.partner_codigo, nombre: fila.partner_nombre, territorio_id: fila.territorio_id, territorio: fila.territorio_nombre, esLiderRegional: !!fila.es_lider_regional, nivel: fila.partner_nivel }
       : null,
@@ -42,7 +44,7 @@ export async function registrarIntentoFallido(id) {
   // A partir del 5.º intento seguido se bloquea la cuenta 15 minutos (fuerza bruta)
   await pool.query(
     `UPDATE usuarios SET
-       intentos_fallidos = intentos_fallidos + 1,
+       intentos_fallidos = LEAST(intentos_fallidos + 1, 200),
        bloqueado_hasta = CASE WHEN intentos_fallidos + 1 >= 5 THEN LOCALTIMESTAMP(0) + INTERVAL '15 minutes' ELSE bloqueado_hasta END
      WHERE id = ?`,
     [id],

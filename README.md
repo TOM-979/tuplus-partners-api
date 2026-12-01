@@ -53,7 +53,16 @@ NODE_ENV=production npm run db:desplegar
 
 Variables: `NODE_ENV=production`, `DATABASE_URL` (la URL interna de la base de Render), `JWT_SECRET` (32+ caracteres), `TRUST_PROXY=1` y `CORS_ORIGINS` con los dominios de la web y del portal, separados por coma y sin barra final. Para que la web muestre convocatorias en una base nueva, agrega `TERRITORIOS_ABIERTOS=Barranca,Lima Metropolitana` (solo abre los que sigan en "proximamente").
 
-Para ver un error 500: Render → servicio → **Logs**. En producción el navegador solo recibe un mensaje genérico.
+`TRUST_PROXY` en Render: delante de la API hay más de un proxy (intermediario), así que con `1` el límite por IP (dirección de red) no distingue bien a los visitantes. Para comprobar un valor, haz varias peticiones seguidas desde el mismo navegador a `/api/certificados/verificar/prueba`: la cabecera `RateLimit-Remaining` debe bajar de uno en uno, también si envías cabeceras `X-Forwarded-For` inventadas y distintas. Si salta, el número es bajo; si con cabeceras inventadas se reinicia, es alto.
+
+Para los correos hay dos opciones:
+
+- **Brevo** (por HTTPS): `BREVO_API_KEY` y `CORREO_REMITENTE` (un remitente confirmado en Brevo). Funciona en el plan gratuito de Render.
+- **SMTP** (protocolo de envío de correo): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM`. Los servicios web gratuitos de Render bloquean los puertos 25, 465 y 587, así que requiere una instancia de pago.
+
+Sin ninguna de las dos la API arranca con un aviso, pero Dirección no puede entrar (no llega su código) y no se pueden activar Partners.
+
+Para ver un error 500: Render → servicio → **Logs**. En producción el navegador solo recibe un mensaje genérico; el error real aparece únicamente en esos logs.
 
 ### Limpiar datos de demostración
 
@@ -90,9 +99,15 @@ Primera vez en una base vacía: además `npm run admin:crear -- correo clave`. N
 | `JWT_SECRET` | sí | Clave de los tokens. En producción debe tener **al menos 32 caracteres** o la API no arranca |
 | `DB_SSL` | no | `true` para conectar cifrado a la base (al conectar desde fuera de la red del proveedor) |
 | `CORS_ORIGINS` | en producción | Orígenes del navegador permitidos, separados por coma. En desarrollo, si falta, usa `http://localhost:5173,http://127.0.0.1:5173`. En producción, si falta, la API no arranca. Producción: `https://partners.tuplus.pe,<URL de Vercel del portal>` |
-| `TRUST_PROXY` | no | Cantidad de proxys delante de la API (1 en Vercel/Nginx/Render) para que el límite de intentos vea la IP real |
+| `TRUST_PROXY` | no | Cantidad de proxys delante de la API (1 en Vercel o Nginx; en Render hay que comprobarlo, ver Despliegue) para que el límite de intentos vea la IP real |
 | `SESION_MINUTOS` / `INACTIVIDAD_MINUTOS` | no | Duración de la sesión (480) y cierre por inactividad (30) |
 | `REQUIERE_2FA_ROLES` | no | Roles con código por correo (`direccion`) |
+| `SMTP_HOST` / `SMTP_PORT` | no | Servidor de correo (`smtp.gmail.com` y 465) |
+| `SMTP_USER` / `SMTP_PASS` | en producción sin Brevo | Cuenta de envío. Con Gmail se usa una contraseña de aplicación |
+| `BREVO_API_KEY` | no | Si está, los correos salen por Brevo en lugar de SMTP |
+| `CORREO_REMITENTE` | con Brevo | Correo remitente confirmado en Brevo; si falta, se usa `SMTP_FROM` |
+| `SMTP_FROM` | no | Remitente; si falta, se usa `SMTP_USER` |
+| `PORTAL_URL` | recomendada | Dirección del portal para el enlace de recuperación; si falta, se usa el primer `CORS_ORIGINS` |
 
 ## Comandos
 
@@ -174,9 +189,12 @@ Todas cuelgan de `/api`. Las que llevan 🔒 exigen `Authorization: Bearer <toke
 | POST | `/auth/login` | Correo + contraseña. Si el rol necesita doble verificación, responde `{ requiereCodigo: true, usuarioId }` en vez del token |
 | POST | `/auth/codigo` | Confirma el código de 6 dígitos del 2.º paso y entrega el token |
 | GET | `/auth/yo` 🔒 | Datos de la sesión actual (correo, rol, su Partner si tiene) |
-| PATCH | `/auth/contrasena` 🔒 | Cambia la propia contraseña (`{ actual, nueva }`) |
+| PATCH | `/auth/contrasena` 🔒 | Cambia la propia contraseña (`{ actual, nueva }`; nueva de 10 a 72 caracteres con letra y número). Cierra las demás sesiones y responde con un `token` nuevo |
+| POST | `/auth/salir` 🔒 | Cierra la sesión actual en el servidor |
+| POST | `/auth/recuperar` | `{ correo }`. Envía un enlace de un solo uso (30 minutos). Responde igual exista o no la cuenta |
+| POST | `/auth/restablecer` | `{ codigo, nueva }`. Cambia la contraseña con el código del enlace y cierra las sesiones |
 
-El token (JWT) dura `SESION_MINUTOS` (480 por defecto) y se manda en cada solicitud como `Authorization: Bearer <token>`. El frontend es responsable de cerrar sesión sola tras `INACTIVIDAD_MINUTOS` sin uso.
+El token (JWT) dura `SESION_MINUTOS` (480 por defecto) y se manda en cada solicitud como `Authorization: Bearer <token>`. Cada sesión se registra en la base: la API la cierra tras `INACTIVIDAD_MINUTOS` (más 5 de margen) sin solicitudes. Con una contraseña temporal solo se permiten `/auth/yo`, `/auth/contrasena` y `/auth/salir`; vence a las 72 horas.
 
 ### Mi perfil (`/perfil`) 🔒 cualquier rol
 
@@ -269,9 +287,9 @@ Reglas que aplica:
 Esto responde directamente a lo que preguntó el equipo de ciberseguridad (inyección SQL, fuerza bruta, password spraying):
 
 - **Inyección SQL**: todas las consultas usan parámetros (`?`), nunca se concatena texto del usuario dentro de un SQL. `pg` envía los valores aparte del SQL.
-- **Fuerza bruta / password spraying**: `express-rate-limit` corta a 10 intentos fallidos cada 10 minutos por IP y también por cuenta (correo en `/auth/login`, usuario en `/auth/codigo`); además, cada cuenta se bloquea 15 minutos tras 5 contraseñas incorrectas seguidas (columna `bloqueado_hasta` en `usuarios`).
+- **Fuerza bruta / password spraying**: `express-rate-limit` corta a 10 intentos fallidos cada 10 minutos por IP y también por cuenta (correo en `/auth/login`, usuario en `/auth/codigo`); además, cada cuenta se bloquea 15 minutos tras 5 contraseñas incorrectas seguidas (columna `bloqueado_hasta` en `usuarios`). El inicio de sesión responde igual si el correo no existe, la clave es errada o la cuenta está bloqueada. `/postulaciones` admite 10 envíos por hora desde cada red.
 - **Contraseñas**: se guardan solo como hash con `bcrypt` (nunca en texto plano); nunca se devuelven en ninguna respuesta.
-- **Sesión**: token JWT firmado con `JWT_SECRET` (en producción, mínimo 32 caracteres), con expiración (`SESION_MINUTOS`). El cierre por inactividad (`INACTIVIDAD_MINUTOS`) lo controla el frontend.
+- **Sesión**: token JWT firmado con `JWT_SECRET` (en producción, mínimo 32 caracteres), con expiración (`SESION_MINUTOS`). Cambiar la contraseña invalida los tokens anteriores. El cierre por inactividad (`INACTIVIDAD_MINUTOS`) lo controlan el portal y la API.
 - **Doble verificación**: obligatoria para el rol `direccion` (configurable en `REQUIERE_2FA_ROLES`): un código de 6 dígitos de un solo uso, con hash propio, vence en 10 minutos y máximo 5 intentos.
 - **Permisos por rol**: cada ruta protegida revisa el rol en el servidor (no basta con ocultar un botón en el frontend); además hay aislamiento de datos: un Partner solo ve su propia cartera del CRM, un Líder Regional solo su territorio.
 - Claves y credenciales solo en `.env`, que no se sube. Se sube `.env.example` sin datos reales.
@@ -282,7 +300,7 @@ Esto responde directamente a lo que preguntó el equipo de ciberseguridad (inyec
 - El historial de cambios (`historial_cambios`) es de solo inserción: nadie, ni la propia API, puede editarlo o borrarlo — sirve como registro de auditoría ante cualquier reclamo.
 
 **Pendiente, para cuando esto pase a producción de verdad** (no es código, es configuración/infraestructura que le corresponde a quien despliegue):
-- Conectar `src/utils/correo.js` a un proveedor de correo real (ahora solo imprime en consola/log en desarrollo).
+- Definir las variables de correo del servidor, de Brevo o `SMTP_*` (en desarrollo el correo solo se imprime en la consola).
 - Servir la API solo por HTTPS (detrás de Nginx, Vercel, etc.) y guardar `JWT_SECRET`/contraseñas de la base en un gestor de secretos, no en un `.env` plano en el servidor.
 - Revisar con el equipo de ciberseguridad si quieren además un *Web Application Firewall* (WAF) delante, y si el límite de 10 intentos/10 min les parece suficiente para su caso.
 

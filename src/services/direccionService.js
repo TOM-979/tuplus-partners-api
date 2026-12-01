@@ -6,13 +6,18 @@ import * as historialModel from '../models/historialModel.js'
 import * as partnerModel from '../models/partnerModel.js'
 import * as usuarioModel from '../models/usuarioModel.js'
 import * as nivelModel from '../models/nivelModel.js'
+import * as claveTemporalModel from '../models/claveTemporalModel.js'
 import { hashContrasena } from './authService.js'
 import { generarClaveTemporal } from '../utils/token.js'
 import { enviarCorreo } from '../utils/correo.js'
 
 // Las postulaciones que puede ver/decidir este usuario: Dirección ve todo, Líder Regional solo su territorio
+// Falla cerrado: sin territorio asignado, un Líder no ve nada (un filtro vacío mostraría toda la red)
 function alcance(usuario) {
-  return usuario.rol === 'lider_regional' ? { territorioId: usuario.partner?.territorio_id } : {}
+  if (usuario.rol === 'direccion') return {}
+  const territorioId = usuario.partner?.territorio_id
+  if (!territorioId) throw new AppError(403, 'No tienes un territorio asignado.')
+  return { territorioId }
 }
 
 export async function listarPostulaciones(usuario, filtros = {}) {
@@ -31,6 +36,7 @@ function verificarAccesoPostulacion(usuario, postulacion) {
 
 // Preselecciona, pide aclaración o descarta una postulación (no la activa todavía; eso es activarPartner)
 export async function decidirPostulacion(usuario, postulacionId, { estado, motivo }) {
+  validarMotivo(motivo)
   const PERMITIDOS = ['preseleccionado', 'aclaracion', 'no_seleccionado']
   if (!PERMITIDOS.includes(estado)) throw new AppError(400, 'Ese estado no es válido aquí.', { campo: 'estado' })
 
@@ -71,15 +77,24 @@ export async function activarPartner(usuario, postulacionId) {
     await revisionModel.cambiarEstado(conexion, { id: post.id, estado: 'aprobado' })
     await historialModel.registrar(conexion, { entidad: 'postulacion', entidadId: post.id, accion: 'cambio_estado', valorAnterior: post.estado, valorNuevo: 'aprobado', usuarioId: usuario.id })
     await historialModel.registrar(conexion, { entidad: 'partner', entidadId: partner.id, accion: 'activado', valorNuevo: `${partner.codigo} · L2`, motivo: `Desde la postulación ${post.codigo}`, usuarioId: usuario.id })
+    await claveTemporalModel.marcar(conexion, usuarioId)
+    // El correo es la única copia de la contraseña: si no sale, se deshace la activación
+    await enviarCorreo({
+      para: post.correo,
+      asunto: 'Bienvenido a la Red de Socios TUPLUS',
+      texto: `Tu postulación fue aprobada. Tu código de Partner es ${partner.codigo}.\nEntra al portal con este correo y la contraseña temporal: ${claveTemporal}\nEl portal te pedirá cambiarla al entrar. Vence en ${claveTemporalModel.HORAS_DE_VIGENCIA} horas.`,
+    })
     return partner
   })
 
-  await enviarCorreo({
-    para: post.correo,
-    asunto: 'Bienvenido a la Red de Socios TUPLUS',
-    texto: `Tu postulación fue aprobada. Tu código de Partner es ${creado.codigo}.\nEntra al portal con este correo y la contraseña temporal: ${claveTemporal}\nTe pediremos cambiarla la primera vez que entres.`,
-  })
   return partnerModel.buscarPorId(creado.id)
+}
+
+// El historial guarda hasta 255 caracteres
+function validarMotivo(motivo) {
+  if (motivo != null && (typeof motivo !== 'string' || motivo.length > 255)) {
+    throw new AppError(400, 'El motivo admite como máximo 255 caracteres.', { campo: 'motivo' })
+  }
 }
 
 export async function listarPartners(usuario, filtros = {}) {
@@ -90,6 +105,7 @@ export async function listarPartners(usuario, filtros = {}) {
 // Cambia el rango de un Partner (L0–L5) o le asigna/quita la función de Líder Regional (L6).
 // Cada cambio queda en el historial con quién, cuándo y por qué (Tarea 7).
 export async function cambiarNivelPartner(usuario, partnerId, nivelCodigo, motivo) {
+  validarMotivo(motivo)
   const partner = await partnerModel.buscarPorId(partnerId)
   if (!partner) throw new AppError(404, 'El Partner no existe.')
   const nivel = await nivelModel.buscarPorCodigo(nivelCodigo)
@@ -113,6 +129,7 @@ export async function cambiarNivelPartner(usuario, partnerId, nivelCodigo, motiv
 
 // Quita la función de Líder Regional (vuelve a su rango normal), sin perder el historial
 export async function quitarLiderRegional(usuario, partnerId, motivo) {
+  validarMotivo(motivo)
   const partner = await partnerModel.buscarPorId(partnerId)
   if (!partner) throw new AppError(404, 'El Partner no existe.')
   if (!partner.es_lider_regional) throw new AppError(409, 'Este Partner no es Líder Regional.')
@@ -129,6 +146,7 @@ export async function listarTerritorios() {
 }
 
 export async function cambiarEstadoTerritorio(usuario, territorioId, estado, motivo) {
+  validarMotivo(motivo)
   const PERMITIDOS = ['proximamente', 'abierta', 'revision', 'cerrada', 'activa']
   if (!PERMITIDOS.includes(estado)) throw new AppError(400, 'Ese estado no es válido.', { campo: 'estado' })
   const territorio = await territorioModel.buscarPorId(territorioId)
@@ -140,7 +158,15 @@ export async function cambiarEstadoTerritorio(usuario, territorioId, estado, mot
   return territorioModel.buscarPorId(territorioId)
 }
 
-export async function historialDe(entidad, entidadId) {
+// Un Líder Regional solo lee el historial de postulaciones y Partners de su territorio
+export async function historialDe(usuario, entidad, entidadId) {
+  if (!Number.isInteger(entidadId) || entidadId < 1) throw new AppError(400, 'Identificador inválido.')
+  if (usuario.rol !== 'direccion') {
+    const { territorioId } = alcance(usuario)
+    const buscar = { postulacion: revisionModel.buscarPorId, partner: partnerModel.buscarPorId }
+    const registro = Object.hasOwn(buscar, entidad) ? await buscar[entidad](entidadId) : null
+    if (registro?.territorio_id !== territorioId) throw new AppError(403, 'Solo puedes ver el historial de tu territorio.')
+  }
   return historialModel.listarPorEntidad(entidad, entidadId)
 }
 

@@ -26,6 +26,13 @@ if (!corsOrigins.length) {
   if (nodeEnv === 'development') corsOrigins = ORIGENES_DESARROLLO
 }
 
+// Correo saliente: Brevo (por HTTPS) si hay BREVO_API_KEY; si no, SMTP
+const brevo = { apiKey: process.env.BREVO_API_KEY || '', desde: process.env.CORREO_REMITENTE || process.env.SMTP_FROM || '' }
+const correoListo = brevo.apiKey ? !!brevo.desde : !!(process.env.SMTP_USER && process.env.SMTP_PASS)
+if (esProduccion && !correoListo) {
+  console.warn('AVISO: falta configurar el correo (BREVO_API_KEY y CORREO_REMITENTE, o SMTP_USER y SMTP_PASS). No saldrá ningún correo: Dirección no podrá entrar ni se podrán activar Partners.')
+}
+
 const esquema = process.env.DB_SCHEMA || 'partners'
 if (!/^[a-z_][a-z0-9_]*$/.test(esquema)) fallar('DB_SCHEMA solo admite minúsculas, números y guion bajo.')
 if (esquema === 'public') fallar('DB_SCHEMA no puede ser public: ese espacio puede ser de otro sistema.')
@@ -53,7 +60,10 @@ export const env = {
   sesionMinutos: Number(process.env.SESION_MINUTOS) || 480,
   inactividadMinutos: Number(process.env.INACTIVIDAD_MINUTOS) || 30,
   requiere2faRoles: (process.env.REQUIERE_2FA_ROLES || 'direccion').split(',').map((r) => r.trim()).filter(Boolean),
+  // Dirección del portal, para los enlaces que se envían por correo
+  portalUrl: (process.env.PORTAL_URL || corsOrigins[0] || '').replace(/\/+$/, ''),
   adminPanelApiKey: process.env.ADMIN_PANEL_API_KEY || '',
+  brevo,
   smtp: {
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
     port: Number(process.env.SMTP_PORT) || 465,

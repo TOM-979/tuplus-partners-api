@@ -20,10 +20,14 @@ export async function buscarVigente(usuarioId) {
   return filas[0] || null
 }
 
-export async function registrarIntento(id) {
-  await pool.query('UPDATE codigos_verificacion SET intentos = intentos + 1 WHERE id = ?', [id])
+// Descuenta un intento solo si quedan; devuelve false si ya no se puede probar
+export async function reservarIntento(id, maximo) {
+  const [r] = await pool.query('UPDATE codigos_verificacion SET intentos = intentos + 1 WHERE id = ? AND usado = FALSE AND intentos < ?', [id, maximo])
+  return r.affectedRows === 1
 }
 
+// Devuelve false si otra solicitud ya lo había usado
 export async function marcarUsado(id) {
-  await pool.query('UPDATE codigos_verificacion SET usado = TRUE WHERE id = ?', [id])
+  const [r] = await pool.query('UPDATE codigos_verificacion SET usado = TRUE WHERE id = ? AND usado = FALSE', [id])
+  return r.affectedRows === 1
 }

@@ -9,7 +9,8 @@ const { env } = await import('../src/config/env.js')
 if (env.nodeEnv !== 'development' || !env.db.name.endsWith('_test')) throw Error('Solo en la base de pruebas.')
 const { pool } = await import('../src/config/db.js')
 const { app } = await import('../src/app.js')
-const { firmarSesion } = await import('../src/utils/token.js')
+const { abrirSesion } = await import('../src/utils/sesion.js')
+const usuarioModel = await import('../src/models/usuarioModel.js')
 const { hashContrasena } = await import('../src/services/authService.js')
 const codigoModel = await import('../src/models/codigoModel.js')
 const server = app.listen(0, '127.0.0.1')
@@ -20,8 +21,10 @@ let n = 0
 const ok = (c, m) => { assert(c, m); n++ }
 const igual = (a, b, m) => { assert.deepEqual(a, b, m); n++ }
 const reciente = (f, m) => ok(Math.abs(Date.now() - new Date(f).getTime()) < 120000, `${m}: ${f}`)
+// Cada solicitud abre una sesión real con la clave que la cuenta tenga en ese momento
+const credencial = async (usuario) => ({ Authorization: `Bearer ${await abrirSesion(await usuarioModel.buscarPorId(usuario.id))}` })
 async function pedir(ruta, { metodo = 'GET', cuerpo, usuario, headers = {}, estado = 200 } = {}) {
-  const r = await fetch(base + ruta, { method: metodo, headers: { 'Content-Type': 'application/json', ...(usuario ? { Authorization: `Bearer ${firmarSesion(usuario)}` } : {}), ...headers }, body: cuerpo ? JSON.stringify(cuerpo) : undefined })
+  const r = await fetch(base + ruta, { method: metodo, headers: { 'Content-Type': 'application/json', ...(usuario ? await credencial(usuario) : {}), ...headers }, body: cuerpo ? JSON.stringify(cuerpo) : undefined })
   const datos = await r.json()
   assert([estado].flat().includes(r.status), `${metodo} ${ruta} -> ${r.status} ${JSON.stringify(datos)}`); n++
   return datos
@@ -78,9 +81,11 @@ try {
   // El Partner entra, cambia su contraseña y usa el CRM y la academia
   await pool.query('UPDATE usuarios SET contrasena_hash = ? WHERE id = ?', [await hashContrasena(clave), partner.usuario_id])
   const entrada = await pedir('/auth/login', { metodo: 'POST', cuerpo: { correo: postulacion.correo, contrasena: clave } })
+  ok(entrada.usuario.debeCambiarContrasena === true, 'el Partner nuevo debe cambiar su clave')
   ok(entrada.token && entrada.usuario.partner.codigo === partner.codigo, 'acceso del Partner')
   const socio = { id: partner.usuario_id, rol: 'partner' }
   await pedir('/auth/contrasena', { metodo: 'PATCH', usuario: socio, cuerpo: { actual: clave, nueva: `${clave}-2` } })
+  ok((await usuarioModel.buscarPorId(socio.id)).debeCambiarContrasena === false, 'ya no tiene clave temporal')
   await pedir('/perfil', { usuario: socio }); await pedir('/perfil/historial', { usuario: socio })
   const op = await pedir('/crm', { metodo: 'POST', usuario: socio, cuerpo: { empresa: `${tag} SAC`, monto: 1500.5 }, estado: 201 })
   const opId = (op.dato ?? op).id
@@ -128,7 +133,9 @@ try {
 
   // Bloqueo de la cuenta tras 5 intentos fallidos
   for (let i = 0; i < 5; i++) await pedir('/auth/login', { metodo: 'POST', cuerpo: { correo: correoDir, contrasena: 'mala' }, estado: 401 })
-  await pedir('/auth/login', { metodo: 'POST', cuerpo: { correo: correoDir, contrasena: clave }, estado: 423 })
+  // La cuenta bloqueada responde igual que una clave errada, para no revelar que existe
+  await pedir('/auth/login', { metodo: 'POST', cuerpo: { correo: correoDir, contrasena: clave }, estado: 401 })
+  ok(new Date((await usuarioModel.buscarPorId(dir.id)).bloqueado_hasta) > new Date(), 'la cuenta quedó bloqueada')
   console.log(`OK: ${n} comprobaciones del recorrido de la API.`)
 } finally {
   await new Promise((r) => server.close(r))

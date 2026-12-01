@@ -4,7 +4,8 @@ import { env } from '../../src/config/env.js'
 // Solo lectura: comprueba que la base tenga todo lo que la API necesita. Sale con error si falta algo.
 const TABLAS = ['niveles', 'territorios', 'usuarios', 'postulaciones', 'partners', 'oportunidades', 'historial_cambios',
   'codigos_verificacion', 'cursos', 'lecciones', 'progreso_academia', 'evaluaciones_curso', 'intentos_evaluacion',
-  'certificados', 'empresas_crm', 'contactos_crm', 'seguimientos_crm', 'comisiones_manual', 'auditoria_etapas']
+  'certificados', 'empresas_crm', 'contactos_crm', 'seguimientos_crm', 'comisiones_manual', 'auditoria_etapas',
+  'sesiones', 'claves_temporales', 'recuperaciones']
 const COLUMNAS = [['oportunidades', 'moneda'], ['oportunidades', 'proximo_paso']]
 
 async function main() {

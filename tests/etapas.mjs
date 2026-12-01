@@ -9,14 +9,14 @@ const {env} = await import(new URL('src/config/env.js',apiRoot))
 if(env.nodeEnv!=='development'||!['localhost','127.0.0.1'].includes(env.db.host))throw Error('Las pruebas requieren una base local de desarrollo.')
 const {pool} = await import(new URL('src/config/db.js',apiRoot))
 const {app} = await import(new URL('src/app.js',apiRoot))
-const {firmarSesion} = await import(new URL('src/utils/token.js',apiRoot))
+const {abrirSesion} = await import(new URL('src/utils/sesion.js',apiRoot))
 const server = app.listen(0,'127.0.0.1')
 await new Promise(resolve=>server.once('listening',resolve))
 const base = `http://127.0.0.1:${server.address().port}/api`
 const tag=`QA-${randomUUID().slice(0,8)}`, users=[],partners=[],territories=[],courses=[]
 let assertions=0
 async function request(user,path,method='GET',body,status=200){
-  const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(user?{Authorization:`Bearer ${firmarSesion(user)}`}:{})},body:body===undefined?undefined:JSON.stringify(body)})
+  const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(user?{Authorization:`Bearer ${await abrirSesion(user)}`}:{})},body:body===undefined?undefined:JSON.stringify(body)})
   const data=await r.json()
   assert.equal(r.status,status,`${method} ${path}: ${JSON.stringify(data)}`);assertions++
   return data.dato??data
@@ -27,7 +27,7 @@ try {
   for(let i=0;i<2;i++){const [r]=await pool.query("INSERT INTO territorios(nombre,region) VALUES (?,?)",[`${tag}-${i}`,'Pruebas']);territories.push(r.insertId)}
   async function account(rol,territorio,level=levels[2]){
     const [r]=await pool.query('INSERT INTO usuarios(correo,contrasena_hash,rol) VALUES (?,?,?)',[`${tag}-${users.length}@example.invalid`,'no-login-fixture',rol]);users.push(r.insertId)
-    const u={id:r.insertId,rol}
+    const u={id:r.insertId,rol,contrasena_hash:'no-login-fixture'}
     if(rol!=='direccion') {const [p]=await pool.query('INSERT INTO partners(codigo,usuario_id,nombre,nivel_id,territorio_id) VALUES (?,?,?,?,?)',[`Q${r.insertId}`,r.insertId,tag,level.id,territorio]);partners.push(p.insertId);u.partner={id:p.insertId,territorio_id:territorio,nivel:level.codigo,nombre:tag}}
     return u
   }

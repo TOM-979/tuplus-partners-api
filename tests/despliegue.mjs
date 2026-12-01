@@ -31,7 +31,7 @@ try {
   assert.deepEqual(publicas.map((t) => t.table_name), ['usuarios']); n++
   assert.deepEqual(await filas(db, 'SELECT * FROM public.usuarios'), [{ nombre: 'del-panel' }]); n++
   ok((await filas(db, "SELECT 1 FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace WHERE s.nspname = 'public' AND proname = 'tocar_actualizado_en'")).length === 0, 'sin funciones en public')
-  ok((await filas(db, "SELECT 1 FROM information_schema.tables WHERE table_schema = 'partners'")).length === 20, '19 tablas y la de migraciones')
+  ok((await filas(db, "SELECT 1 FROM information_schema.tables WHERE table_schema = 'partners'")).length === 23, '22 tablas y la de migraciones')
   const abiertos = await filas(db, "SELECT nombre FROM partners.territorios WHERE estado = 'abierta' ORDER BY nombre")
   assert.deepEqual(abiertos.map((t) => t.nombre), ['Barranca', 'Lima Metropolitana']); n++
 

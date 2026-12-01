@@ -33,7 +33,7 @@ export async function cambiarTerritorio(req, res) {
 }
 
 export async function historial(req, res) {
-  res.json({ datos: await direccionService.historialDe(req.params.entidad, Number(req.params.id)) })
+  res.json({ datos: await direccionService.historialDe(req.usuario, req.params.entidad, Number(req.params.id)) })
 }
 
 export async function resumen(req, res) {

@@ -17,7 +17,7 @@ export function manejarErrores(err, _req, res, _next) {
   if (status >= 500) console.error(err) // el detalle técnico queda solo en el servidor
 
   res.status(status).json({
-    error: status >= 500 && env.esProduccion ? 'Ocurrió un error en el servidor. Intenta de nuevo en unos minutos.' : err.message,
+    error: status >= 500 && env.esProduccion && !err.publico ? 'Ocurrió un error en el servidor. Intenta de nuevo en unos minutos.' : err.message,
     ...(err.detalles && { detalles: err.detalles }),
   })
 }
