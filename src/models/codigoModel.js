@@ -3,7 +3,7 @@ import { pool } from '../config/db.js'
 export async function crear({ usuarioId, codigoHash, minutosValidez }) {
   const [r] = await pool.query(
     `INSERT INTO codigos_verificacion (usuario_id, codigo_hash, expira_en)
-     VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE))`,
+     VALUES (?, ?, LOCALTIMESTAMP(0) + make_interval(mins => ?::int))`,
     [usuarioId, codigoHash, minutosValidez],
   )
   return r.insertId
@@ -13,7 +13,7 @@ export async function crear({ usuarioId, codigoHash, minutosValidez }) {
 export async function buscarVigente(usuarioId) {
   const [filas] = await pool.query(
     `SELECT id, codigo_hash, intentos FROM codigos_verificacion
-     WHERE usuario_id = ? AND usado = FALSE AND expira_en > UTC_TIMESTAMP()
+     WHERE usuario_id = ? AND usado = FALSE AND expira_en > LOCALTIMESTAMP(0)
      ORDER BY id DESC LIMIT 1`,
     [usuarioId],
   )

@@ -10,6 +10,9 @@ export function manejarErrores(err, _req, res, _next) {
   if (err.type === 'entity.parse.failed') err = new AppError(400, 'El cuerpo de la solicitud no es un JSON válido.')
   if (err.type === 'entity.too.large') err = new AppError(413, 'La solicitud es demasiado grande.')
 
+  // Un identificador o dato con formato imposible (por ejemplo /crm/abc) es un error del cliente
+  if (['22P02', '22003', '22007', '22021'].includes(err.code)) err = new AppError(400, 'Hay un identificador o dato con formato inválido.')
+
   const status = err.status || 500
   if (status >= 500) console.error(err) // el detalle técnico queda solo en el servidor
 

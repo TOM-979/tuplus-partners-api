@@ -1,31 +1,32 @@
 # tuplus-partners-api
 
-API (interfaz de programación) del **Portal TUPLUS Partners**. Va en un repositorio aparte del frontend (`tuplus-partners-portal`) y usa Node.js, Express y MySQL.
+API (interfaz de programación) del **Portal TUPLUS Partners**. Va en un repositorio aparte del frontend (`tuplus-partners-portal`) y usa Node.js, Express y PostgreSQL.
 
-**Estado: completa y funcional.** Login con doble verificación, permisos por rol, postulaciones, activación de Partners, niveles L0–L6, CRM y Academia están implementados y probados contra una base MySQL real. Lo único que falta es lo que solo se puede hacer desde fuera de este repositorio: conectarla con la web (Astro) y con el AdminPanel — ver la sección **"Cómo conectarla con la web y el AdminPanel"** al final.
+**Estado: completa y funcional.** Login con doble verificación, permisos por rol, postulaciones, activación de Partners, niveles L0–L6, CRM y Academia están implementados y probados contra una base PostgreSQL real. Lo único que falta es lo que solo se puede hacer desde fuera de este repositorio: conectarla con la web (Astro) y con el AdminPanel — ver la sección **"Cómo conectarla con la web y el AdminPanel"** al final.
 
 ## Requisitos
 
 - Node.js 20 o superior
-- MySQL 8
+- PostgreSQL 16 o superior (se puede levantar con `docker compose up -d`)
 
 ## Cómo levantarla
 
 ```bash
 npm install
-cp .env.example .env      # completa los datos de tu MySQL y cambia JWT_SECRET
-npm run db:crear           # crea la base y aplica las migraciones (sin borrar datos)
+cp .env.example .env      # completa los datos de tu PostgreSQL y cambia JWT_SECRET
+npm run db:crear           # crea la base, el esquema y aplica las migraciones (sin borrar datos)
 npm run db:semilla         # carga los niveles L0–L6 y los territorios de TUPLUS
 npm run admin:crear -- correo@tuplus.pe "ClaveSegura123"   # crea la cuenta real de Dirección
 npm run dev                # http://localhost:4000/api
 ```
 
-Para crear el usuario de MySQL de desarrollo (una sola vez, como administrador):
+Para crear el usuario de desarrollo (una sola vez, como administrador de PostgreSQL):
 
 ```sql
-CREATE USER 'tuplus_dev'@'localhost' IDENTIFIED BY 'cambia_esta_clave';
-GRANT ALL PRIVILEGES ON `tuplus_partners%`.* TO 'tuplus_dev'@'localhost';
+CREATE ROLE tuplus_dev LOGIN CREATEDB PASSWORD 'cambia_esta_clave';
 ```
+
+Todas las tablas viven en el esquema `partners` (variable `DB_SCHEMA`), así la base se puede compartir con otro sistema sin mezclar tablas.
 
 **No hay datos de demostración.** La base solo trae lo estructural (niveles y territorios) y la cuenta de Dirección que tú crees. Los cursos, evaluaciones, Partners, empresas, oportunidades y comisiones los crean personas reales desde el portal o el AdminPanel.
 
@@ -36,33 +37,31 @@ GRANT ALL PRIVILEGES ON `tuplus_partners%`.* TO 'tuplus_dev'@'localhost';
 Cada vez que se publique una versión con migraciones nuevas, **antes** de usarla corre contra la base de producción:
 
 ```bash
-# Con las variables de producción (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD) en el entorno o en un .env apuntando a producción
+# Con las variables de producción (`DATABASE_URL` o las `DB_*`) en el entorno o en un .env apuntando a producción
 NODE_ENV=production npm run db:desplegar
 ```
 
-`db:desplegar` aplica solo las migraciones pendientes (nunca borra datos; las migraciones son idempotentes) y luego `db:verificar` comprueba, solo con lectura, que existan todas las tablas, `oportunidades.moneda`, `oportunidades.proximo_paso` y los niveles y territorios. Si falta algo, termina con error.
+`db:desplegar` aplica solo las migraciones pendientes (nunca borra datos), carga los catálogos y luego `db:verificar` comprueba, solo con lectura, que existan todas las tablas, `oportunidades.moneda`, `oportunidades.proximo_paso` y los niveles y territorios. Si falta algo, termina con error.
 
-### Railway: migraciones automáticas en cada despliegue
+### Render
 
-En el servicio de la API en Railway: **Settings → Deploy → "Add pre-deploy step"** y escribe:
+| Campo | Valor |
+|---|---|
+| Build Command | `npm ci` |
+| Start Command | `npm run db:desplegar && npm start` |
+| Health Check Path | `/api/salud` |
 
-```
-npm run db:desplegar
-```
+Variables: `NODE_ENV=production`, `DATABASE_URL` (la URL interna de la base de Render), `JWT_SECRET` (32+ caracteres), `TRUST_PROXY=1` y `CORS_ORIGINS` con los dominios de la web y del portal, separados por coma y sin barra final. Para que la web muestre convocatorias en una base nueva, agrega `TERRITORIOS_ABIERTOS=Barranca,Lima Metropolitana` (solo abre los que sigan en "proximamente").
 
-Railway ejecuta ese paso antes de iniciar cada nueva versión, con las variables del servicio. Si falla (migración con error o base incompleta), no se publica esa versión y sigue la anterior. Es seguro repetirlo: solo aplica las migraciones que faltan, no borra nada y no falla si ya están aplicadas. Start Command: `npm start`.
-
-Variables en Railway → Variables: `NODE_ENV=production`, `DB_*`, `JWT_SECRET` (32+ caracteres), `TRUST_PROXY=1` y `CORS_ORIGINS=https://tuplus-partners-portal.vercel.app,https://partners.tuplus.pe` (URL del portal en Vercel y, si se usa, el dominio propio; sin barra final). Si `CORS_ORIGINS` falta, la API no arranca.
-
-Para ver un error 500: Railway → servicio → **Deployments → View Logs** y busca la ruta (por ejemplo `/api/etapas/cursos`). En producción el navegador solo recibe un mensaje genérico; el error real aparece únicamente en esos logs.
+Para ver un error 500: Render → servicio → **Logs**. En producción el navegador solo recibe un mensaje genérico.
 
 ### Limpiar datos de demostración
 
 Si la base de producción quedó con los datos que sembraba el antiguo `sembrarDemo.js`, usa `npm run db:limpiar-demo`. Solo toca filas identificadas exactamente como demo: la cuenta `partner@tuplus.pe` con su partner P-001 "Carlos Vega" y todo lo suyo; las oportunidades "Botica Nova Salud", "Ferretería El Tornillo" y "Estudio Legal Ríos & Asociados"; las postulaciones de `lucia.fernandez@`, `jorge.salazar@` y `mariana.castro@example.com`; y los cursos "Bienvenida a la Red TUPLUS" y "Diagnóstico B2B con la metodología TUPLUS" con sus lecciones, evaluaciones y progreso. **Nunca** toca `direccion@tuplus.pe`, niveles, territorios ni otras postulaciones o datos.
 
-Pasos en la Console de Railway (servicio de la API → pestaña de comandos / **Shell**):
+Pasos (en una terminal con las variables de producción):
 
-1. Haz un respaldo de la base antes de borrar (Railway → servicio MySQL → Backups, o `mysqldump`).
+1. Haz un respaldo de la base antes de borrar (`pg_dump --schema=partners`).
 2. Simulación (no cambia nada, lista lo que borraría con conteos):
    ```
    npm run db:limpiar-demo
@@ -76,7 +75,7 @@ Pasos en la Console de Railway (servicio de la API → pestaña de comandos / **
 
 Es idempotente (se puede repetir sin efecto) y se niega a correr si `NODE_ENV` no es `production`; en local hay que agregar `--forzar-local`.
 
-Primera vez en una base vacía: además `npm run db:semilla` y `npm run admin:crear -- correo clave`. Nunca uses `db:reiniciar` en producción (está bloqueado).
+Primera vez en una base vacía: además `npm run admin:crear -- correo clave`. Nunca uses `db:reiniciar` en producción (está bloqueado).
 
 ## Variables de .env
 
@@ -84,10 +83,14 @@ Primera vez en una base vacía: además `npm run db:semilla` y `npm run admin:cr
 |---|---|---|
 | `PORT` | no | Puerto de la API (4000) |
 | `NODE_ENV` | no | `development` o `production` |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | sí | Conexión a MySQL |
+| `DATABASE_URL` | una de las dos | Conexión a PostgreSQL en una sola URL |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | una de las dos | Conexión a PostgreSQL por partes |
+| `DB_SCHEMA` | no | Esquema donde viven las tablas (por defecto `partners`; no admite `public`) |
+| `TERRITORIOS_ABIERTOS` | no | Territorios a abrir al cargar catálogos, separados por coma |
 | `JWT_SECRET` | sí | Clave de los tokens. En producción debe tener **al menos 32 caracteres** o la API no arranca |
+| `DB_SSL` | no | `true` para conectar cifrado a la base (al conectar desde fuera de la red del proveedor) |
 | `CORS_ORIGINS` | en producción | Orígenes del navegador permitidos, separados por coma. En desarrollo, si falta, usa `http://localhost:5173,http://127.0.0.1:5173`. En producción, si falta, la API no arranca. Producción: `https://partners.tuplus.pe,<URL de Vercel del portal>` |
-| `TRUST_PROXY` | no | Cantidad de proxys delante de la API (1 en Vercel/Nginx/Railway) para que el límite de intentos vea la IP real |
+| `TRUST_PROXY` | no | Cantidad de proxys delante de la API (1 en Vercel/Nginx/Render) para que el límite de intentos vea la IP real |
 | `SESION_MINUTOS` / `INACTIVIDAD_MINUTOS` | no | Duración de la sesión (480) y cierre por inactividad (30) |
 | `REQUIERE_2FA_ROLES` | no | Roles con código por correo (`direccion`) |
 
@@ -99,10 +102,10 @@ Primera vez en una base vacía: además `npm run db:semilla` y `npm run admin:cr
 | `npm start` | Inicia la API (para el servidor) |
 | `npm run db:crear` | Aplica las migraciones pendientes. Se puede ejecutar varias veces |
 | `npm run db:semilla` | Carga o actualiza los catálogos iniciales (niveles, territorios) |
-| `npm run db:reiniciar` | Borra la base, la crea de nuevo y carga niveles y territorios. Bloqueado en producción |
+| `npm run db:reiniciar` | Borra el esquema, lo crea de nuevo y carga niveles y territorios. Bloqueado en producción |
 | `npm run db:verificar` | Solo lectura: revisa que la base tenga tablas, columnas y catálogos necesarios |
 | `npm run db:limpiar-demo` | Simulación de la limpieza de datos demo; con `--confirmar` borra (ver "Limpiar datos de demostración") |
-| `npm run db:desplegar` | Migraciones pendientes + verificación (para producción) |
+| `npm run db:desplegar` | Migraciones pendientes, catálogos y verificación (para producción) |
 | `npm run admin:crear -- <correo> <clave>` | Crea la cuenta de Dirección (o cambia su clave) |
 | `npm test` | Pruebas de integración sobre una base aparte (`<DB_NAME>_test`); no toca la base del portal |
 
@@ -110,7 +113,7 @@ Primera vez en una base vacía: además `npm run db:semilla` y `npm run admin:cr
 
 ```
 src/
-├── config/        variables de entorno (env.js) y conexión a MySQL (db.js)
+├── config/        variables de entorno (env.js) y conexión a PostgreSQL (db.js, pg.js)
 ├── routes/        qué dirección atiende cada controlador
 ├── controllers/   reciben la solicitud y devuelven la respuesta
 ├── services/      reglas de negocio (login, permisos, activación, CRM, Academia...)
@@ -158,7 +161,7 @@ Todas cuelgan de `/api`. Las que llevan 🔒 exigen `Authorization: Bearer <toke
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| GET | `/salud` | `{ ok: true }` si la API y MySQL responden; si no, 503 |
+| GET | `/salud` | `{ ok: true }` si la API y la base responden; si no, 503 |
 | GET | `/certificados/verificar/:codigo` | `{ valido, nombre, titulo, emitido_en }` (solo `{ valido: false }` si no existe) |
 | GET | `/niveles` | Lista los niveles L0–L6 |
 | GET | `/territorios` | Lista los territorios y el estado de su convocatoria |
@@ -265,7 +268,7 @@ Reglas que aplica:
 
 Esto responde directamente a lo que preguntó el equipo de ciberseguridad (inyección SQL, fuerza bruta, password spraying):
 
-- **Inyección SQL**: todas las consultas usan parámetros (`?`), nunca se concatena texto del usuario dentro de un SQL. `mysql2` escapa los valores automáticamente.
+- **Inyección SQL**: todas las consultas usan parámetros (`?`), nunca se concatena texto del usuario dentro de un SQL. `pg` envía los valores aparte del SQL.
 - **Fuerza bruta / password spraying**: `express-rate-limit` corta a 10 intentos fallidos cada 10 minutos por IP y también por cuenta (correo en `/auth/login`, usuario en `/auth/codigo`); además, cada cuenta se bloquea 15 minutos tras 5 contraseñas incorrectas seguidas (columna `bloqueado_hasta` en `usuarios`).
 - **Contraseñas**: se guardan solo como hash con `bcrypt` (nunca en texto plano); nunca se devuelven en ninguna respuesta.
 - **Sesión**: token JWT firmado con `JWT_SECRET` (en producción, mínimo 32 caracteres), con expiración (`SESION_MINUTOS`). El cierre por inactividad (`INACTIVIDAD_MINUTOS`) lo controla el frontend.
@@ -280,14 +283,14 @@ Esto responde directamente a lo que preguntó el equipo de ciberseguridad (inyec
 
 **Pendiente, para cuando esto pase a producción de verdad** (no es código, es configuración/infraestructura que le corresponde a quien despliegue):
 - Conectar `src/utils/correo.js` a un proveedor de correo real (ahora solo imprime en consola/log en desarrollo).
-- Servir la API solo por HTTPS (detrás de Nginx, Vercel, etc.) y guardar `JWT_SECRET`/contraseñas de MySQL en un gestor de secretos, no en un `.env` plano en el servidor.
+- Servir la API solo por HTTPS (detrás de Nginx, Vercel, etc.) y guardar `JWT_SECRET`/contraseñas de la base en un gestor de secretos, no en un `.env` plano en el servidor.
 - Revisar con el equipo de ciberseguridad si quieren además un *Web Application Firewall* (WAF) delante, y si el límite de 10 intentos/10 min les parece suficiente para su caso.
 
 ## Cómo conectarla con la web y el AdminPanel
 
 Esto es lo que le toca hacer a quien despliegue, desde los otros dos repositorios (no se puede hacer desde aquí):
 
-1. **Desplegar esta API** en un servidor con Node 20 y acceso a un MySQL (por ejemplo, un droplet, Railway, Render, o el mismo servidor del AdminPanel). Definir ahí su propio `.env` con el `JWT_SECRET` real y `CORS_ORIGINS` con los dominios reales de la web y el Portal.
+1. **Desplegar esta API** en un servidor con Node 20 y acceso a un PostgreSQL (por ejemplo, un droplet, Render, o el mismo servidor del AdminPanel). Definir ahí su propio `.env` con el `JWT_SECRET` real y `CORS_ORIGINS` con los dominios reales de la web y el Portal.
 2. **Web corporativa (Astro)**: en el formulario de postulación, reemplazar lo que haya ahora por un `fetch` a `POST https://api.tuplus.pe/api/postulaciones` (y `GET /api/territorios` para el selector de zona). Es JSON normal, no requiere sesión.
 3. **AdminPanel (ASP.NET Core)**: si el AdminPanel necesita leer o decidir postulaciones/Partners, lo más simple es que llame a estas mismas rutas de `/api/direccion/...` con un token de un usuario con rol `direccion` (puede generarlo iniciando sesión con `/api/auth/login` igual que el Portal, o se puede agregar una cuenta de servicio si se prefiere no depender de 2FA para llamadas servidor-a-servidor — eso sí es un cambio pequeño en este repo si lo deciden así).
 4. **Un solo origen de verdad**: todos (web, Portal, AdminPanel) deberían leer y escribir contra esta misma base de datos a través de esta API, en vez de que cada sistema tenga su copia — así el historial y los permisos por rol siempre quedan completos.

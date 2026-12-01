@@ -7,7 +7,7 @@ export async function crear(conexion, p) {
     `INSERT INTO postulaciones
       (nombre, correo, telefono, territorio_id, experiencia, disponibilidad, sectores, motivo,
        consentimiento_version, consentimiento_fecha, origen)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, LOCALTIMESTAMP(0), ?)`,
     [p.nombre, p.correo, p.telefono, p.territorioId, p.experiencia, p.disponibilidad,
       p.sectores, p.motivo, p.consentimientoVersion, p.origen],
   )
@@ -19,7 +19,7 @@ export async function crear(conexion, p) {
 // Postulación activa (no rechazada) con el mismo correo: posible duplicado
 export async function buscarActivaPorCorreo(correo) {
   const [filas] = await pool.query(
-    "SELECT id, codigo FROM postulaciones WHERE correo = ? AND estado <> 'no_seleccionado' LIMIT 1",
+    "SELECT id, codigo FROM postulaciones WHERE LOWER(correo) = LOWER(?) AND estado <> 'no_seleccionado' LIMIT 1",
     [correo],
   )
   return filas[0] || null

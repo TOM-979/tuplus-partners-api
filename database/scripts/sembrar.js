@@ -12,6 +12,11 @@ async function main() {
     await db.query(await readFile(path.join(carpeta, archivo), 'utf8'))
     console.log(`  cargada ${archivo}`)
   }
+  // Opcional: convocatorias que deben aparecer abiertas en la web (nombres separados por coma)
+  const abiertos = (process.env.TERRITORIOS_ABIERTOS || '').split(',').map((n) => n.trim()).filter(Boolean)
+  if (abiertos.length) {
+    await db.query("UPDATE territorios SET estado = 'abierta' WHERE nombre IN (?) AND estado = 'proximamente'", [abiertos])
+  }
   console.log('Catálogos cargados.')
   await db.end()
 }

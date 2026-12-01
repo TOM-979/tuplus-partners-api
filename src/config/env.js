@@ -6,7 +6,8 @@ const fallar = (mensaje) => {
   process.exit(1)
 }
 
-const requeridas = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'JWT_SECRET']
+// La base se indica con DATABASE_URL (Render) o con las variables DB_* sueltas
+const requeridas = process.env.DATABASE_URL ? ['JWT_SECRET'] : ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'JWT_SECRET']
 const faltantes = requeridas.filter((n) => !process.env[n])
 if (faltantes.length) fallar(`faltan variables en el archivo .env: ${faltantes.join(', ')}. Copia .env.example como .env y complétalo.`)
 
@@ -25,6 +26,11 @@ if (!corsOrigins.length) {
   if (nodeEnv === 'development') corsOrigins = ORIGENES_DESARROLLO
 }
 
+const esquema = process.env.DB_SCHEMA || 'partners'
+if (!/^[a-z_][a-z0-9_]*$/.test(esquema)) fallar('DB_SCHEMA solo admite minúsculas, números y guion bajo.')
+if (esquema === 'public') fallar('DB_SCHEMA no puede ser public: ese espacio puede ser de otro sistema.')
+const url = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : null
+
 export const env = {
   port: Number(process.env.PORT) || 4000,
   nodeEnv,
@@ -33,11 +39,15 @@ export const env = {
   // Cantidad de proxys delante de la API (para leer bien la IP real en el límite de intentos)
   trustProxy: Number(process.env.TRUST_PROXY) || 0,
   db: {
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT) || 3306,
-    name: process.env.DB_NAME,
+    url: process.env.DATABASE_URL || '',
+    host: url ? url.hostname : process.env.DB_HOST,
+    port: Number(process.env.DB_PORT) || 5432,
+    name: url ? url.pathname.slice(1) : process.env.DB_NAME,
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
+    schema: esquema,
+    // Conexión cifrada: necesaria al conectar desde fuera de la red del proveedor (DB_SSL=true)
+    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
   },
   jwtSecret: process.env.JWT_SECRET,
   sesionMinutos: Number(process.env.SESION_MINUTOS) || 480,

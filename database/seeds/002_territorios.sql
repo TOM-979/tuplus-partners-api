@@ -4,4 +4,4 @@ INSERT INTO territorios (nombre, region, pais, estado, capacidad) VALUES
   ('Norte Chico', 'Lima Provincias', 'PE', 'proximamente', NULL),
   ('Lima Metropolitana', 'Lima', 'PE', 'proximamente', NULL),
   ('Tercera zona piloto', 'Por definir', 'PE', 'proximamente', NULL)
-ON DUPLICATE KEY UPDATE region = VALUES(region);
+ON CONFLICT (pais, nombre) DO UPDATE SET region = EXCLUDED.region;

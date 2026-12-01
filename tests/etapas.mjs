@@ -91,7 +91,7 @@ try {
       await pool.query('DELETE FROM certificados WHERE partner_id IN (?)',[partners])
       await pool.query('DELETE FROM intentos_evaluacion WHERE partner_id IN (?)',[partners])
       await pool.query('DELETE FROM progreso_academia WHERE partner_id IN (?)',[partners])
-      await pool.query('DELETE c FROM contactos_crm c JOIN empresas_crm e ON e.id=c.empresa_id WHERE e.partner_id IN (?)',[partners])
+      await pool.query('DELETE FROM contactos_crm c USING empresas_crm e WHERE e.id=c.empresa_id AND e.partner_id IN (?)',[partners])
       await pool.query('DELETE FROM empresas_crm WHERE partner_id IN (?)',[partners])
       await pool.query('DELETE FROM oportunidades WHERE partner_id IN (?)',[partners])
       await pool.query('DELETE FROM partners WHERE id IN (?)',[partners])

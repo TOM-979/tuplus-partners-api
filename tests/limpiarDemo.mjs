@@ -26,7 +26,7 @@ async function sembrar() {
     opps.push(o.insertId)
   }
   for (const c of ['lucia.fernandez@example.com', 'jorge.salazar@example.com', 'mariana.castro@example.com']) {
-    await pool.query("INSERT INTO postulaciones(nombre,correo,telefono,territorio_id,experiencia,disponibilidad,consentimiento_version,consentimiento_fecha) VALUES ('Demo',?,'900000000',?,'1_3','5_10','v1',UTC_TIMESTAMP())", [c, lima])
+    await pool.query("INSERT INTO postulaciones(nombre,correo,telefono,territorio_id,experiencia,disponibilidad,consentimiento_version,consentimiento_fecha) VALUES ('Demo',?,'900000000',?,'1_3','5_10','v1',LOCALTIMESTAMP(0))", [c, lima])
   }
   const [c1] = await pool.query("INSERT INTO cursos(titulo,nivel_id) VALUES ('Bienvenida a la Red TUPLUS',?)", [l2.id])
   const [c2] = await pool.query("INSERT INTO cursos(titulo,nivel_id) VALUES ('Diagnóstico B2B con la metodología TUPLUS',?)", [l2.id])
@@ -51,7 +51,7 @@ try {
   creados.territorios.push(t.insertId)
   const [d] = await pool.query("INSERT INTO usuarios(correo,contrasena_hash,rol) VALUES (?,?,'direccion')", [`${tag}-dir@example.invalid`, 'x'])
   creados.usuarios.push(d.insertId)
-  await pool.query("INSERT INTO postulaciones(nombre,correo,telefono,territorio_id,experiencia,disponibilidad,consentimiento_version,consentimiento_fecha) VALUES ('Real',?,'900000001',?,'1_3','5_10','v1',UTC_TIMESTAMP())", [`${tag}-real@example.invalid`, t.insertId])
+  await pool.query("INSERT INTO postulaciones(nombre,correo,telefono,territorio_id,experiencia,disponibilidad,consentimiento_version,consentimiento_fecha) VALUES ('Real',?,'900000001',?,'1_3','5_10','v1',LOCALTIMESTAMP(0))", [`${tag}-real@example.invalid`, t.insertId])
   const [[niv]] = await pool.query("SELECT id FROM niveles WHERE codigo='L1'")
   const [cr] = await pool.query('INSERT INTO cursos(titulo,nivel_id) VALUES (?,?)', [`${tag} curso real`, niv.id])
   const baseNiveles = await n('SELECT COUNT(*) n FROM niveles')

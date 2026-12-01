@@ -37,7 +37,7 @@ export async function cursos(u) {
   let where = '1=1', params = []
   if (u.rol !== 'direccion') {
     if (!u.partner?.id) fail('Necesitas un perfil de Partner.', 403)
-    where = 'c.publicado=1 AND n.orden <= (SELECT orden FROM niveles WHERE codigo=?)'
+    where = 'c.publicado AND n.orden <= (SELECT orden FROM niveles WHERE codigo=?)'
     params = [u.partner.nivel]
   }
   const [rows] = await pool.query(`SELECT c.*, n.codigo AS nivel,
@@ -101,7 +101,7 @@ export async function completar(u, leccionId) {
   if (!l) fail('Lección no encontrada.',404)
   await curso(u,l.curso_id)
   if (l.tipo === 'evaluacion') fail('Resuelve la evaluación del curso para registrar tu resultado.')
-  await pool.query('INSERT IGNORE INTO progreso_academia (partner_id,leccion_id) VALUES (?,?)',[u.partner.id,l.id])
+  await pool.query('INSERT INTO progreso_academia (partner_id,leccion_id) VALUES (?,?) ON CONFLICT DO NOTHING',[u.partner.id,l.id])
   return { mensaje: 'Avance guardado.' }
 }
 export async function evaluar(u, cursoId, respuestas) {
@@ -116,14 +116,14 @@ export async function evaluar(u, cursoId, respuestas) {
     if (faltantes.total) fail('Completa todas las lecciones antes de rendir la evaluación.',409)
     const qs = json(e.preguntas)
     if (!Array.isArray(respuestas) || respuestas.length !== qs.length || respuestas.some((r,i) => !Number.isInteger(r) || r<0 || r>=qs[i].opciones.length)) fail('Responde todas las preguntas.')
-    const [[recientes]] = await db.query('SELECT COUNT(*) AS total FROM intentos_evaluacion WHERE partner_id=? AND curso_id=? AND creado_en > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)',[u.partner.id,c.id])
+    const [[recientes]] = await db.query("SELECT COUNT(*) AS total FROM intentos_evaluacion WHERE partner_id=? AND curso_id=? AND creado_en > LOCALTIMESTAMP(0) - INTERVAL '1 hour'",[u.partner.id,c.id])
     if (recientes.total >= 5) fail('Alcanzaste los 5 intentos por hora. Repasa el contenido y vuelve más tarde.',429)
     const nota = Math.round(qs.filter((q,i) => q.correcta === respuestas[i]).length * 100 / qs.length)
     const aprobado = nota >= e.minimo
     await db.query('INSERT INTO intentos_evaluacion (partner_id,curso_id,nota,aprobado) VALUES (?,?,?,?)',[u.partner.id,c.id,nota,aprobado])
     if (aprobado) {
-      await db.query('INSERT IGNORE INTO certificados (codigo,partner_id,curso_id,nombre,titulo,nota) VALUES (?,?,?,?,?,?)',[`TP-${randomUUID()}`,u.partner.id,c.id,u.partner.nombre,c.titulo,nota])
-      await db.query("INSERT IGNORE INTO progreso_academia (partner_id,leccion_id) SELECT ?,id FROM lecciones WHERE curso_id=? AND tipo='evaluacion'",[u.partner.id,c.id])
+      await db.query('INSERT INTO certificados (codigo,partner_id,curso_id,nombre,titulo,nota) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING',[`TP-${randomUUID()}`,u.partner.id,c.id,u.partner.nombre,c.titulo,nota])
+      await db.query("INSERT INTO progreso_academia (partner_id,leccion_id) SELECT ?::int,id FROM lecciones WHERE curso_id=? AND tipo='evaluacion' ON CONFLICT DO NOTHING",[u.partner.id,c.id])
     }
     return { nota, aprobado, minimo: e.minimo }
   })
@@ -216,7 +216,7 @@ export async function decidirComision(u,comisionId,b) {
     const siguientes = { pendiente:['aprobada','rechazada'], aprobada:['pagada'], rechazada:[], pagada:[] }
     if (!siguientes[c.estado].includes(b.estado)) fail('Transición no permitida. Recarga el registro.',409)
     const referencia = texto(b.referencia,255,true)
-    await db.query('UPDATE comisiones_manual SET estado=?,referencia=?,aprobado_por=IF(?="aprobada",?,aprobado_por) WHERE id=?',[b.estado,referencia,b.estado,u.id,c.id])
+    await db.query('UPDATE comisiones_manual SET estado=?,referencia=?,aprobado_por=CASE WHEN ?::text=\'aprobada\' THEN ?::int ELSE aprobado_por END WHERE id=?',[b.estado,referencia,b.estado,u.id,c.id])
     await audit(db,u,'comision',c.id,b.estado,referencia)
     return { mensaje:'Decisión registrada.' }
   })

@@ -18,7 +18,7 @@
     "admin:crear": "node database/scripts/crearAdmin.js",
     "test": "node tests/correr.mjs",
     "db:verificar": "node database/scripts/verificar.js",
-    "db:desplegar": "node database/scripts/migrar.js && node database/scripts/verificar.js"
+    "db:desplegar": "node database/scripts/migrar.js && node database/scripts/sembrar.js && node database/scripts/verificar.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -28,6 +28,6 @@
     "express-rate-limit": "^7.5.1",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
-    "mysql2": "^3.24.6"
+    "pg": "^8.23.1"
   }
 }

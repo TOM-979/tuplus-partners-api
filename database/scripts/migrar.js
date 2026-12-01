@@ -5,25 +5,29 @@ import { env } from '../../src/config/env.js'
 import { conectar } from './conexion.js'
 
 // Aplica en orden los archivos de database/migrations que aún no se aplicaron.
-// Uso: npm run db:crear   ·   --reiniciar borra la base primero (nunca en producción)
+// Uso: npm run db:crear   ·   --reiniciar borra el esquema primero (nunca en producción)
 const carpeta = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations')
 const reiniciar = process.argv.includes('--reiniciar')
 
 async function main() {
-  const servidor = await conectar({ conBase: false })
-  if (reiniciar) {
-    if (env.esProduccion) throw new Error('No se puede reiniciar la base en producción.')
-    await servidor.query(`DROP DATABASE IF EXISTS \`${env.db.name}\``)
-    console.log(`Base ${env.db.name} borrada.`)
+  if (reiniciar && env.esProduccion) throw new Error('No se puede reiniciar la base en producción.')
+  // En producción la base ya existe (la crea el proveedor); en desarrollo se crea si falta
+  if (!env.esProduccion && !env.db.url) {
+    const servidor = await conectar({ base: 'postgres' })
+    const [existe] = await servidor.query('SELECT 1 FROM pg_database WHERE datname = ?', [env.db.name])
+    if (!existe.length) await servidor.query(`CREATE DATABASE "${env.db.name}"`)
+    await servidor.end()
   }
-  // En producción la base ya existe y el usuario puede no tener permiso para crearla
-  if (!env.esProduccion) await servidor.query(`CREATE DATABASE IF NOT EXISTS \`${env.db.name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
-  await servidor.end()
 
   const db = await conectar()
+  if (reiniciar) {
+    await db.query(`DROP SCHEMA IF EXISTS "${env.db.schema}" CASCADE`)
+    console.log(`Esquema ${env.db.schema} borrado.`)
+  }
+  await db.query(`CREATE SCHEMA IF NOT EXISTS "${env.db.schema}"`)
   await db.query(`CREATE TABLE IF NOT EXISTS migraciones (
     nombre VARCHAR(120) NOT NULL PRIMARY KEY,
-    aplicada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    aplicada_en TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`)
   const [hechas] = await db.query('SELECT nombre FROM migraciones')
   const aplicadas = new Set(hechas.map((m) => m.nombre))
@@ -32,8 +36,10 @@ async function main() {
   let nuevas = 0
   for (const archivo of archivos) {
     if (aplicadas.has(archivo)) continue
+    await db.beginTransaction()
     await db.query(await readFile(path.join(carpeta, archivo), 'utf8'))
-    await db.query('INSERT INTO migraciones (nombre) VALUES (?)', [archivo])
+    await db.query('INSERT INTO migraciones (nombre) VALUES (?) ON CONFLICT DO NOTHING', [archivo])
+    await db.commit()
     console.log(`  aplicada ${archivo}`)
     nuevas++
   }

@@ -157,7 +157,7 @@ async function ejecutar(db, plan) {
       await db.query('DELETE FROM progreso_academia WHERE partner_id = ?', [pid])
       await db.query('DELETE FROM intentos_evaluacion WHERE partner_id = ?', [pid])
       await db.query('DELETE FROM certificados WHERE partner_id = ?', [pid])
-      await db.query('DELETE c FROM contactos_crm c JOIN empresas_crm e ON e.id = c.empresa_id WHERE e.partner_id = ?', [pid])
+      await db.query('DELETE FROM contactos_crm c USING empresas_crm e WHERE e.id = c.empresa_id AND e.partner_id = ?', [pid])
       await db.query('DELETE FROM empresas_crm WHERE partner_id = ?', [pid])
       await db.query('DELETE FROM partners WHERE id = ?', [pid])
     }

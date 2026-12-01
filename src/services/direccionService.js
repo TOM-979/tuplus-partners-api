@@ -151,13 +151,13 @@ export async function resumen(usuario) {
   const parametros = alcanceUsuario.territorioId ? [alcanceUsuario.territorioId] : []
 
   const [[postulaciones]] = await pool.query(
-    `SELECT COUNT(*) AS total, SUM(estado='recibida') AS recibidas, SUM(estado='preseleccionado') AS preseleccionadas,
-            SUM(estado='aclaracion') AS en_aclaracion, SUM(estado='aprobado') AS aprobadas, SUM(estado='no_seleccionado') AS descartadas
+    `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE estado='recibida') AS recibidas, COUNT(*) FILTER (WHERE estado='preseleccionado') AS preseleccionadas,
+            COUNT(*) FILTER (WHERE estado='aclaracion') AS en_aclaracion, COUNT(*) FILTER (WHERE estado='aprobado') AS aprobadas, COUNT(*) FILTER (WHERE estado='no_seleccionado') AS descartadas
      FROM postulaciones ${condicionTerritorio}`,
     parametros,
   )
   const [[partners]] = await pool.query(
-    `SELECT COUNT(*) AS total, SUM(estado='activo') AS activos FROM partners ${condicionTerritorio}`,
+    `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE estado='activo') AS activos FROM partners ${condicionTerritorio}`,
     parametros,
   )
   return { postulaciones, partners }
@@ -187,7 +187,7 @@ export async function reportes(usuario) {
     parametros,
   )
   const [porMes] = await pool.query(
-    `SELECT DATE_FORMAT(o.creado_en, '%Y-%m') AS mes, COUNT(*) AS total, COALESCE(SUM(o.monto), 0) AS monto_total
+    `SELECT to_char(o.creado_en, 'YYYY-MM') AS mes, COUNT(*) AS total, COALESCE(SUM(o.monto), 0) AS monto_total
      FROM oportunidades o JOIN partners p ON p.id = o.partner_id
      ${condicion}
      GROUP BY mes ORDER BY mes`,

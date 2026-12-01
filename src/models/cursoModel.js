@@ -45,7 +45,7 @@ export async function buscarLeccion(id) {
 
 export async function marcarCompletada({ partnerId, leccionId }) {
   await pool.query(
-    'INSERT IGNORE INTO progreso_academia (partner_id, leccion_id) VALUES (?, ?)',
+    'INSERT INTO progreso_academia (partner_id, leccion_id) VALUES (?, ?) ON CONFLICT DO NOTHING',
     [partnerId, leccionId],
   )
 }

@@ -21,7 +21,7 @@ async function main() {
   const db = await conectar()
   try {
     const hash = await hashContrasena(contrasena)
-    const [[existe]] = await db.query('SELECT id, rol FROM usuarios WHERE correo = ?', [correo])
+    const [[existe]] = await db.query('SELECT id, rol FROM usuarios WHERE LOWER(correo) = LOWER(?)', [correo])
     if (existe && existe.rol !== 'direccion') throw new Error('Ese correo ya pertenece a una cuenta que no es de Dirección.')
     if (existe) {
       await db.query('UPDATE usuarios SET contrasena_hash = ?, intentos_fallidos = 0, bloqueado_hasta = NULL, estado = ? WHERE id = ?', [hash, 'activo', existe.id])

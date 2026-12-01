@@ -7,4 +7,4 @@ INSERT INTO niveles (codigo, nombre, tipo, descripcion, orden) VALUES
   ('L4', 'Senior Partner TUPLUS', 'rango', 'Resultados cobrados, documentación, calidad y conducta sostenidas.', 4),
   ('L5', 'MASTER PARTNER TUPLUS', 'rango', 'Rango avanzado por mérito: experiencia, liderazgo y formación continua.', 5),
   ('L6', 'Líder Regional TUPLUS', 'funcion', 'Función territorial por nombramiento. Coexiste con un rango, no lo reemplaza.', 6)
-ON DUPLICATE KEY UPDATE nombre = VALUES(nombre), tipo = VALUES(tipo), descripcion = VALUES(descripcion), orden = VALUES(orden);
+ON CONFLICT (codigo) DO UPDATE SET nombre = EXCLUDED.nombre, tipo = EXCLUDED.tipo, descripcion = EXCLUDED.descripcion, orden = EXCLUDED.orden;

@@ -3,7 +3,7 @@ import { pool } from '../config/db.js'
 const CAMPOS = 'id, correo, contrasena_hash, rol, estado, intentos_fallidos, bloqueado_hasta, ultimo_acceso'
 
 export async function buscarPorCorreo(correo) {
-  const [filas] = await pool.query(`SELECT ${CAMPOS} FROM usuarios WHERE correo = ?`, [correo])
+  const [filas] = await pool.query(`SELECT ${CAMPOS} FROM usuarios WHERE LOWER(correo) = LOWER(?)`, [correo])
   return filas[0] || null
 }
 
@@ -43,7 +43,7 @@ export async function registrarIntentoFallido(id) {
   await pool.query(
     `UPDATE usuarios SET
        intentos_fallidos = intentos_fallidos + 1,
-       bloqueado_hasta = IF(intentos_fallidos + 1 >= 5, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE), bloqueado_hasta)
+       bloqueado_hasta = CASE WHEN intentos_fallidos + 1 >= 5 THEN LOCALTIMESTAMP(0) + INTERVAL '15 minutes' ELSE bloqueado_hasta END
      WHERE id = ?`,
     [id],
   )
@@ -51,7 +51,7 @@ export async function registrarIntentoFallido(id) {
 
 export async function registrarAccesoCorrecto(id) {
   await pool.query(
-    'UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = UTC_TIMESTAMP() WHERE id = ?',
+    'UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = LOCALTIMESTAMP(0) WHERE id = ?',
     [id],
   )
 }

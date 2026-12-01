@@ -1,22 +1,20 @@
-import mysql from 'mysql2/promise'
-import { env } from './env.js'
+import pg from 'pg'
+import { consultar, envolver, opciones } from './pg.js'
 
 // Grupo de conexiones compartido por toda la API
-export const pool = mysql.createPool({
-  host: env.db.host,
-  port: env.db.port,
-  database: env.db.name,
-  user: env.db.user,
-  password: env.db.password,
-  waitForConnections: true,
-  connectionLimit: 10,
-  charset: 'utf8mb4',
-  timezone: 'Z', // fechas en UTC; el frontend las muestra en hora de Lima
-})
+const grupo = new pg.Pool({ ...opciones(), max: 10 })
+// Si el servidor corta una conexión inactiva, se descarta sin tumbar la API
+grupo.on('error', (e) => console.error(`Conexión con la base interrumpida: ${e.message}`))
+
+export const pool = {
+  query: (sql, parametros) => consultar(grupo, sql, parametros),
+  end: () => grupo.end(),
+}
 
 // Ejecuta varias consultas como una sola: si una falla, se deshacen todas
 export async function enTransaccion(trabajo) {
-  const conexion = await pool.getConnection()
+  const cliente = await grupo.connect()
+  const conexion = envolver(cliente)
   try {
     await conexion.beginTransaction()
     const resultado = await trabajo(conexion)
@@ -26,6 +24,6 @@ export async function enTransaccion(trabajo) {
     await conexion.rollback()
     throw error
   } finally {
-    conexion.release()
+    cliente.release()
   }
 }

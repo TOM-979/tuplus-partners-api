@@ -1,15 +1,9 @@
-import mysql from 'mysql2/promise'
-import { env } from '../../src/config/env.js'
+import pg from 'pg'
+import { envolver, opciones } from '../../src/config/pg.js'
 
-// Conexión para scripts: permite varias sentencias por archivo .sql
-export function conectar({ conBase = true } = {}) {
-  return mysql.createConnection({
-    host: env.db.host,
-    port: env.db.port,
-    user: env.db.user,
-    password: env.db.password,
-    database: conBase ? env.db.name : undefined,
-    multipleStatements: true,
-    charset: 'utf8mb4',
-  })
+// Conexión para scripts. "base" permite conectar a otra base (solo en desarrollo, para crearla).
+export async function conectar({ base } = {}) {
+  const cliente = new pg.Client(opciones(base))
+  await cliente.connect()
+  return { ...envolver(cliente), end: () => cliente.end() }
 }

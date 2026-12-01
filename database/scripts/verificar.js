@@ -11,11 +11,11 @@ async function main() {
   const db = await conectar()
   const problemas = []
   try {
-    console.log(`Base: ${env.db.name} en ${env.db.host}`)
-    const [t] = await db.query('SELECT table_name AS n FROM information_schema.tables WHERE table_schema = ?', [env.db.name])
+    console.log(`Base: ${env.db.name} en ${env.db.host} · esquema ${env.db.schema}`)
+    const [t] = await db.query('SELECT table_name AS n FROM information_schema.tables WHERE table_schema = ?', [env.db.schema])
     const tablas = new Set(t.map((x) => x.n.toLowerCase()))
     for (const n of TABLAS) if (!tablas.has(n)) problemas.push(`Falta la tabla ${n}`)
-    const [c] = await db.query('SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = ?', [env.db.name])
+    const [c] = await db.query('SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = ?', [env.db.schema])
     const cols = new Set(c.map((x) => `${x.t.toLowerCase()}.${x.c.toLowerCase()}`))
     for (const [tb, col] of COLUMNAS) if (!cols.has(`${tb}.${col}`)) problemas.push(`Falta la columna ${tb}.${col}`)
     if (!problemas.length) {
