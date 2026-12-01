@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js'
+import { env } from '../config/env.js'
 
 const EXPERIENCIA = ['sin_experiencia', 'menos_1', '1_3', 'mas_3']
 const DISPONIBILIDAD = ['hasta_5', '5_10', '10_20', 'mas_20']
@@ -30,7 +31,12 @@ export function validarPostulacion(req, _res, next) {
   if (c.terminos !== true) errores.terminos = 'Debes aceptar los términos de la Red.'
   if (!texto(c.version) || texto(c.version).length > 80) errores.consentimiento = 'Falta la versión de los textos aceptados.'
 
-  if (Object.keys(errores).length) return next(new AppError(400, 'Revisa los campos marcados.', errores))
+  if (Object.keys(errores).length) {
+    // El detalle campo por campo sirve a los formularios propios; a otros solo se les da el mensaje general.
+    // No es una barrera de seguridad (el origen puede falsificarse): evita mostrar el esquema a simple vista.
+    const sitioPropio = !env.esProduccion || env.corsOrigins.includes(req.headers.origin)
+    return next(new AppError(400, 'Revisa los campos marcados.', sitioPropio ? errores : undefined))
+  }
 
   req.postulacion = {
     nombre, correo, telefono, territorioId,
